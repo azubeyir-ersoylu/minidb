@@ -3,10 +3,11 @@
 ## Biten fazlar
 
 - [x] Faz 1 – Pager ve dosya formatı (sayfa başlığı, LRU buffer pool, kirli sayfa takibi, free list, CRC32)
+- [x] Faz 2 – Kayıt serileştirme (varint, NULL/INTEGER/REAL/TEXT/BOOLEAN, overflow zincirleri, sıralamayı koruyan anahtar kodlaması)
 
 ## Sıradaki adım
 
-Faz 2 – Kayıt serileştirme (varint, değer tipleri, overflow sayfaları).
+Faz 3 – B+Tree (insert/search/delete, bölme/birleştirme, cursor, stres testi).
 
 ## Kararlar
 
@@ -26,6 +27,18 @@ Faz 2 – Kayıt serileştirme (varint, değer tipleri, overflow sayfaları).
    gösterir) tutulur; tahsis önce free list'ten yapılır.
 6. **Yeni dosya:** Boyutu bir sayfadan küçük dosya (boş ya da oluşturma sırasında yarım kalmış) yeni
    veritabanı kabul edilir ve baştan başlatılır.
+
+7. **Kayıt formatı:** varint sütun sayısı + her sütun için tip etiketi ve yükü. INTEGER zig-zag varint,
+   REAL 8 byte double, TEXT varint uzunluk + UTF-8. 0 ve 1 için yüksüz özel etiketler (BOOLEAN bunları
+   kullanır). BOOLEAN ayrı bir tip olarak saklanmaz, 0/1 tamsayıdır.
+8. **Sıralamayı koruyan (memcomparable) anahtarlar:** B+Tree anahtarları `bytes`; karşılaştırma C'de
+   yapılan byte karşılaştırmasıdır. NULL < sayılar < TEXT. Sayılar `float(v)` + 2 byte kalan ile
+   kodlanır; böylece INTEGER ve REAL 2**53 üstünde bile tam doğru karşılaştırılır. Her bileşen
+   önek-özgür (prefix-free) olduğundan bileşik anahtar basit birleştirmedir ve bitleri ters çevirmek
+   sırayı tersine çevirir (ORDER BY DESC için kullanılır).
+9. **Overflow:** 800 byte'tan uzun değerler tamamen overflow sayfa zincirine taşınır; yaprakta sadece
+   (toplam uzunluk, ilk sayfa) referansı kalır. Böylece bir yaprak hücresi en fazla ~1330 byte olur ve
+   her bölmede iki yarı da sayfaya sığar.
 
 ## Bilinen sorunlar
 
