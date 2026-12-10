@@ -13,10 +13,11 @@
 - [x] Faz 9 – Maliyet tabanlı planlayıcı (istatistikler, IndexScan/SeqScan seçimi, HashJoin/NestedLoop seçimi, predicate pushdown, EXPLAIN, ANALYZE)
 - [x] Faz 10 – Transaction ve dayanıklılık (BEGIN/COMMIT/ROLLBACK, redo WAL, checkpoint, recovery, msvcrt kilidi, süreç öldürmeli crash testleri)
 - [x] Faz 11 – CLI (REPL, çok satırlı sorgular, .tables/.schema/.indexes/.timer/.import/.export/.help/.quit, stdin yönlendirmesi, -c seçeneği)
+- [x] Faz 12 – sqlite3 ile diferansiyel test (12 şema × 200 = 2400 sorgu + DML akışları, otomatik küçültücü, regresyon testleri, docs/SQLITE_DIFFERENCES.md)
 
 ## Sıradaki adım
 
-Faz 12 – sqlite3 ile diferansiyel test.
+Faz 13 – Benchmark (MiniDB vs sqlite3, BENCHMARK.md).
 
 ## Kararlar
 
@@ -142,6 +143,15 @@ Faz 12 – sqlite3 ile diferansiyel test.
     yazar, NULL boş hücre olur.
 40. **Nokta komutları SQL ile çalışır** (`minidb_master` sorguları); böylece aynı kabuk hem yerel
     veritabanıyla hem TCP istemcisiyle çalışabilir.
+41. **Diferansiyel test yapılandırılmış sorgu üretir:** Sorgular metin değil küçük nesneler (`Query`)
+    olarak üretilir; uyuşmazlıkta otomatik küçültücü WHERE terimlerini, HAVING/LIMIT/DISTINCT/ORDER BY'ı
+    ve veri satırlarını (ikiye bölerek) siler, çalıştırılabilir SQL betiği basar. Karşılaştırma: ORDER BY
+    tüm çıktı sütunlarını kapsıyorsa birebir liste, değilse multiset + sıralama anahtarı dizisi; REAL
+    değerler 1e-9 toleranslı; tamsayı/REAL tip farkı da hata sayılır.
+42. **Diferansiyel test sonuçları:** Test paketindeki 2400 sorgunun yanında geliştirme sırasında ~80.000
+    ek rastgele sorgu çalıştırıldı. Motor hatası bulunmadı; bulunan tek uyumsuzluk SQLite'ın sabit
+    tamsayı ifadesini GROUP BY'da sıra numarası sayması oldu (belgelendi, üreteçten çıkarıldı, regresyon
+    testi eklendi). Üretecin `--5` (yorum) üretme hatası da bu sırada bulundu.
 
 ## Bilinen sorunlar
 
