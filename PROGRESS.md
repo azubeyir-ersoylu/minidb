@@ -5,10 +5,11 @@
 - [x] Faz 1 – Pager ve dosya formatı (sayfa başlığı, LRU buffer pool, kirli sayfa takibi, free list, CRC32)
 - [x] Faz 2 – Kayıt serileştirme (varint, NULL/INTEGER/REAL/TEXT/BOOLEAN, overflow zincirleri, sıralamayı koruyan anahtar kodlaması)
 - [x] Faz 3 – B+Tree (insert/search/delete, bayt tabanlı bölme, birleştirme/yeniden dağıtma, yaprak zinciri, cursor, invariant kontrolü, 50.000 işlemlik stres testi)
+- [x] Faz 4 – Katalog (minidb_master ve minidb_stat sistem tabloları, şemalar kapatıp açınca korunuyor)
 
 ## Sıradaki adım
 
-Faz 4 – Katalog (minidb_master sistem tablosu, şemaların kalıcılığı).
+Faz 5 – SQL lexer ve recursive-descent parser → AST.
 
 ## Kararlar
 
@@ -50,6 +51,16 @@ Faz 4 – Katalog (minidb_master sistem tablosu, şemaların kalıcılığı).
     sıralı yapraklarla aynı, overflow uzunlukları doğru, hiçbir sayfa iki kez kullanılmıyor. Minimum
     doluluk invariant olarak *kontrol edilmez*: ayraç kısalması veya değer küçültme (replace) bir düğümü
     yeniden dengelemeden eşiğin altına düşürebilir; bu doğruluk değil sadece alan verimliliği sorunudur.
+13. **Katalog JSON tanımı tutar:** `minidb_master` satırı (type, name, tbl_name, rootpage, sql,
+    definition). `sql` insanlar için üretilmiş CREATE metnidir; şema açılışta `definition` JSON'undan
+    kurulur. Gerekçe: depolama formatı SQL gramerinden bağımsız kalır, katalog parser'a bağımlı olmaz.
+    Bu yüzden DEFAULT sadece sabit (literal) değer kabul eder.
+14. **Otomatik indeksler:** PRIMARY KEY ve her UNIQUE grubu için `minidb_autoindex_<tablo>_<n>` adlı
+    benzersiz indeks oluşturulur (aynı sütun listesi bir kez). PRIMARY KEY sütunları NOT NULL olur.
+    Otomatik indeksler DROP INDEX ile silinemez. Tablo ve indeks adları aynı ad alanını paylaşır,
+    büyük/küçük harf duyarsızdır; `minidb_` öneki sisteme ayrılmıştır.
+15. **Rowid:** Yeni satırın rowid'i tablodaki en büyük rowid + 1'dir (SQLite'ın AUTOINCREMENT'siz
+    davranışı). En sondaki satır silinirse rowid'i tekrar kullanılabilir.
 
 ## Bilinen sorunlar
 
