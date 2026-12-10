@@ -180,6 +180,68 @@ class Database:
         """Shortcut returning the rows of the last statement."""
         return self.execute(sql, params).rows
 
+    def check_integrity(self) -> list[str]:
+        """Verify the whole file; returns a list of problems (empty = healthy).
+
+        Checks every B+Tree's invariants, that each index holds exactly one
+        entry per table row, and that every page is accounted for exactly
+        once (B+Tree / overflow pages, the free list, the header).
+        """
+        from minidb.storage import keys as K
+        from minidb.storage.btree import BTree
+        from minidb.storage.page import FreePage
+
+        self._check_open()
+        problems: list[str] = []
+        owner: dict[int, str] = {0: "header"}
+
+        def claim(pages: list[int], what: str) -> None:
+            for p in pages:
+                if p in owner:
+                    problems.append(f"page {p} used by both {owner[p]} and {what}")
+                owner[p] = what
+
+        for table in self.catalog.tables.values():
+            tree = BTree(self.pager, table.root)
+            try:
+                tree.check_invariants()
+                claim(tree.page_numbers(), f"table {table.name}")
+            except Exception as exc:  # report and continue
+                problems.append(f"table {table.name}: {exc}")
+                continue
+            if table.system:
+                continue
+            access = TableAccess(self.pager, table)
+            for idx, itree, positions in access.indexes:
+                try:
+                    itree.check_invariants()
+                    claim(itree.page_numbers(), f"index {idx.name}")
+                except Exception as exc:
+                    problems.append(f"index {idx.name}: {exc}")
+                    continue
+                expected = sorted(
+                    K.encode_key([row[p] for p in positions]) + K.encode_rowid(rowid) for rowid, row in access.scan()
+                )
+                actual = [k for k, _ in itree.scan()]
+                if expected != actual:
+                    problems.append(f"index {idx.name} does not match table {table.name}")
+        pgno = self.pager.freelist_head
+        free_pages: list[int] = []
+        while pgno and len(free_pages) <= self.pager.page_count:
+            free_pages.append(pgno)
+            page = self.pager.get(pgno)
+            if not isinstance(page, FreePage):
+                problems.append(f"free list page {pgno} is not a free page")
+                break
+            pgno = page.next_free
+        if len(free_pages) != self.pager.freelist_count:
+            problems.append(f"free list has {len(free_pages)} pages, header says {self.pager.freelist_count}")
+        claim(free_pages, "free list")
+        missing = [p for p in range(self.pager.page_count) if p not in owner]
+        if missing:
+            problems.append(f"{len(missing)} page(s) are not referenced by anything: {missing[:10]}")
+        return problems
+
     def begin(self) -> None:
         self.execute("BEGIN")
 
