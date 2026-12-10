@@ -123,7 +123,8 @@ class Planner:
     def compiler(self, scope: Scope) -> ExprCompiler:
         return ExprCompiler(scope, self.ctx)
 
-    def make_filter(self, child: Operator, preds: Sequence[ast.Expr]) -> Operator:
+    def make_filter(self, child: Operator, preds: Sequence[ast.Expr],
+                    table: Optional[TableSchema] = None) -> Operator:
         if not preds:
             return child
         comp = self.compiler(child.scope)
@@ -139,7 +140,7 @@ class Planner:
                 return True
         op = Filter(child, test, text)
         if child.est_rows is not None:
-            op.est_rows = child.est_rows * self.estimator.selectivity_of(preds, None)
+            op.est_rows = child.est_rows * self.estimator.selectivity_of(preds, table, child.scope)
         return op
 
     @staticmethod
@@ -194,7 +195,7 @@ class Planner:
             op = SeqScan(source.table, tree, source.name, source.scope)
             op.est_rows = self.estimator.table_rows(source.table)
             remaining = exprs
-        return self.make_filter(op, remaining)
+        return self.make_filter(op, remaining, source.table)
 
     def build_join(self, left: Operator, right: Operator, kind: str, preds: list[Pred],
                    right_index: int, available: set[int]) -> Operator:

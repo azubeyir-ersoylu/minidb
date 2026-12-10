@@ -9,10 +9,12 @@
 - [x] Faz 5 – SQL lexer ve recursive-descent parser → AST (satır/sütun bilgili hata mesajları)
 - [x] Faz 6 – Kısıtlar (PRIMARY KEY, NOT NULL, UNIQUE, DEFAULT, tip kontrolü, üç değerli mantık)
 - [x] Faz 7 – Executor (Volcano: SeqScan, IndexScan, Filter, Project, NestedLoopJoin, HashJoin, external merge Sort, HashAggregate, Limit, Distinct)
+- [x] Faz 8 – İkincil indeksler (anahtar + rowid, benzersiz olmayan anahtarlar, INSERT/UPDATE/DELETE ile senkron, `check_integrity()`)
+- [x] Faz 9 – Maliyet tabanlı planlayıcı (istatistikler, IndexScan/SeqScan seçimi, HashJoin/NestedLoop seçimi, predicate pushdown, EXPLAIN, ANALYZE)
 
 ## Sıradaki adım
 
-Faz 8 ve 9 – İkincil indeks testleri ve maliyet tabanlı planlayıcı (IndexScan seçimi, join seçimi, EXPLAIN, ANALYZE).
+Faz 10 – Transaction ve dayanıklılık (WAL, checkpoint, recovery, kilit dosyası, crash testleri).
 
 ## Kararlar
 
@@ -94,6 +96,23 @@ Faz 8 ve 9 – İkincil indeks testleri ve maliyet tabanlı planlayıcı (IndexS
 26. **Açık transaction içinde ifade hatası:** Sadece o ifade geri alınır, transaction açık kalır
     (SQLite davranışı). Autocommit modunda ifade kendi transaction'ında çalışır.
 27. **SUM taşması hata verir, TOTAL vermez;** REAL toplamlar Neumaier (Kahan) toplamıyla yapılır.
+28. **İndeks anahtarı = sütun değerleri + rowid:** Benzersiz olmayan indekste aynı değerler rowid ile
+    ayrışır ve rowid sırasında durur. Benzersizlik, aynı önekle (rowid hariç) başka girdi var mı diye
+    önek taramasıyla kontrol edilir; NULL içeren anahtarlar birbirinden farklı sayılır.
+29. **`check_integrity()`:** Tüm B+Tree invariant'ları, her indeksin tabloyla birebir eşleşmesi ve her
+    sayfanın tam olarak bir sahibi olması (ağaç, overflow, free list, başlık) kontrol edilir. Testler ve
+    crash testleri bunu kullanır.
+30. **Maliyet modeli satır ziyareti sayar:** SeqScan = N, IndexScan = log2(N) + M·3 (rastgele erişim
+    katsayısı), HashJoin = L + 1.5·R, NestedLoop = L·R. Seçicilik ANALYZE istatistiklerinden (satır
+    sayısı, ayrık değer, NULL sayısı, min/max) gelir; yoksa sabit tahminler (eşitlik 10 satır, aralık
+    %25) kullanılır. Bu yüzden ANALYZE öncesi düşük kardinaliteli indeksli sütunda IndexScan, sonrasında
+    SeqScan seçilir (test edildi).
+31. **IndexScan kapsamı:** İndeks sütunlarının önekinde eşitlik + sonraki sütunda alt/üst sınır
+    (`<, <=, >, >=, BETWEEN`, ters yazılmış `5 < x` dahil). Sınır ifadeleri sabit olmalı (literal,
+    parametre, sabit aritmetik). Kullanılan koşullar filtreden çıkarılır; aralık taramalarında NULL'lar
+    anahtar aralığıyla dışarıda bırakılır. OR ve IN listeleri indeks kullanmaz.
+32. **Join sırası FROM sırasıdır (left-deep);** join sıralaması optimize edilmez. Sağ girdi hash
+    tablosuna alınır.
 
 ## Bilinen sorunlar
 
