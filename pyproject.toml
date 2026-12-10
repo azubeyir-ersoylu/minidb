@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "minidb"
+version = "0.1.0"
+description = "A small SQLite-like relational database engine written in pure Python"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Zübeyir Ersoylu" }]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+minidb = "minidb.cli.main:main"
+
+[tool.setuptools.packages.find]
+include = ["minidb*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = [
+    "slow: long-running tests (stress, crash, differential, large data)",
+]
