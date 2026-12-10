@@ -16,10 +16,12 @@
 - [x] Faz 12 – sqlite3 ile diferansiyel test (12 şema × 200 = 2400 sorgu + DML akışları, otomatik küçültücü, regresyon testleri, docs/SQLITE_DIFFERENCES.md)
 - [x] Faz 13 – Benchmark (benchmarks/run_benchmarks.py, 100.000 satır, BENCHMARK.md gerçek ölçümler)
 - [x] Faz 14 (bonus) – TCP sunucu (127.0.0.1, JSON-lines), istemci, `--serve`/`--connect`, çoklu istemci (global kilit), istemciye ait transaction
+- [x] Dokümantasyon – README.md (İngilizce, mermaid mimari diyagramı), docs/ARCHITECTURE.md, docs/SQLITE_DIFFERENCES.md, OZET.md (Türkçe, 10 mülakat sorusu), MIT LICENSE
 
 ## Sıradaki adım
 
-Dokümantasyon – README.md, docs/ARCHITECTURE.md, OZET.md, LICENSE.
+Tüm fazlar tamamlandı. Son durum: 311 hızlı + 7 yavaş test, hepsi geçiyor (skip/xfail yok).
+Olası ileri işler: join sıralaması optimizasyonu, OR/IN için indeks kullanımı, VACUUM, eşzamanlı okuyucular.
 
 ## Kararlar
 
@@ -167,4 +169,10 @@ Dokümantasyon – README.md, docs/ARCHITECTURE.md, OZET.md, LICENSE.
 
 ## Bilinen sorunlar
 
-- Henüz yok.
+Açık hata yok; skip/xfail ile işaretlenmiş test yok. Tasarımdan gelen sınırlamalar:
+
+- Bir transaction belleğe sığmalıdır (no-steal; kirli sayfalar commit'e kadar diske yazılmaz).
+- Tek yazar süreç; başka süreçten eşzamanlı okuma yok.
+- Dosya hiç küçülmez (boş sayfalar tekrar kullanılır ama VACUUM yok).
+- Join sırası FROM sırasıdır; OR ve IN koşulları indeks kullanmaz.
+- Benchmark zamanlamaları aynı makinede koşudan koşuya ~1.7 kata kadar değişebiliyor.
