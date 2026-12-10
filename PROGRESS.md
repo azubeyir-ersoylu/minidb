@@ -6,10 +6,11 @@
 - [x] Faz 2 – Kayıt serileştirme (varint, NULL/INTEGER/REAL/TEXT/BOOLEAN, overflow zincirleri, sıralamayı koruyan anahtar kodlaması)
 - [x] Faz 3 – B+Tree (insert/search/delete, bayt tabanlı bölme, birleştirme/yeniden dağıtma, yaprak zinciri, cursor, invariant kontrolü, 50.000 işlemlik stres testi)
 - [x] Faz 4 – Katalog (minidb_master ve minidb_stat sistem tabloları, şemalar kapatıp açınca korunuyor)
+- [x] Faz 5 – SQL lexer ve recursive-descent parser → AST (satır/sütun bilgili hata mesajları)
 
 ## Sıradaki adım
 
-Faz 5 – SQL lexer ve recursive-descent parser → AST.
+Faz 6 ve 7 – Kısıtlar ve Volcano executor (ifade derleyici, operatörler, DML).
 
 ## Kararlar
 
@@ -61,6 +62,14 @@ Faz 5 – SQL lexer ve recursive-descent parser → AST.
     büyük/küçük harf duyarsızdır; `minidb_` öneki sisteme ayrılmıştır.
 15. **Rowid:** Yeni satırın rowid'i tablodaki en büyük rowid + 1'dir (SQLite'ın AUTOINCREMENT'siz
     davranışı). En sondaki satır silinirse rowid'i tekrar kullanılabilir.
+16. **Ayrılmış kelime kümesi küçük tutuldu:** Sadece gerçekten belirsizlik yaratan kelimeler (SELECT,
+    FROM, JOIN, NULL...) ayrılmıştır; KEY, TRANSACTION, CONSTRAINT gibi kelimeler bağlamsal olarak
+    tanınır. Böylece `name`, `key`, `value` gibi sütun adları tırnaksız kullanılabilir.
+17. **AST değişmez ve yapısal olarak karşılaştırılabilir:** Tüm düğümler `frozen` dataclass; konum
+    bilgisi karşılaştırmaya katılmaz. Planlayıcı SELECT ifadesini GROUP BY ifadesiyle bu sayede eşler.
+    "GROUP BY'da olmayan sütun" hatası isim çözümlemesi gerektirdiği için planlayıcıda (binder) verilir.
+18. **Ek sözdizimi:** CASE, CAST, EXISTS ve skaler alt sorgu (korelasyonsuz), `||` birleştirme,
+    `?` parametreleri, `LIMIT a, b` biçimi de desteklenir. FROM içinde alt sorgu desteklenmez.
 
 ## Bilinen sorunlar
 
