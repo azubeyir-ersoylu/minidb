@@ -1,178 +1,183 @@
-# MiniDB – İlerleme
+# MiniDB – Progress
 
-## Biten fazlar
+## Completed phases
 
-- [x] Faz 1 – Pager ve dosya formatı (sayfa başlığı, LRU buffer pool, kirli sayfa takibi, free list, CRC32)
-- [x] Faz 2 – Kayıt serileştirme (varint, NULL/INTEGER/REAL/TEXT/BOOLEAN, overflow zincirleri, sıralamayı koruyan anahtar kodlaması)
-- [x] Faz 3 – B+Tree (insert/search/delete, bayt tabanlı bölme, birleştirme/yeniden dağıtma, yaprak zinciri, cursor, invariant kontrolü, 50.000 işlemlik stres testi)
-- [x] Faz 4 – Katalog (minidb_master ve minidb_stat sistem tabloları, şemalar kapatıp açınca korunuyor)
-- [x] Faz 5 – SQL lexer ve recursive-descent parser → AST (satır/sütun bilgili hata mesajları)
-- [x] Faz 6 – Kısıtlar (PRIMARY KEY, NOT NULL, UNIQUE, DEFAULT, tip kontrolü, üç değerli mantık)
-- [x] Faz 7 – Executor (Volcano: SeqScan, IndexScan, Filter, Project, NestedLoopJoin, HashJoin, external merge Sort, HashAggregate, Limit, Distinct)
-- [x] Faz 8 – İkincil indeksler (anahtar + rowid, benzersiz olmayan anahtarlar, INSERT/UPDATE/DELETE ile senkron, `check_integrity()`)
-- [x] Faz 9 – Maliyet tabanlı planlayıcı (istatistikler, IndexScan/SeqScan seçimi, HashJoin/NestedLoop seçimi, predicate pushdown, EXPLAIN, ANALYZE)
-- [x] Faz 10 – Transaction ve dayanıklılık (BEGIN/COMMIT/ROLLBACK, redo WAL, checkpoint, recovery, msvcrt kilidi, süreç öldürmeli crash testleri)
-- [x] Faz 11 – CLI (REPL, çok satırlı sorgular, .tables/.schema/.indexes/.timer/.import/.export/.help/.quit, stdin yönlendirmesi, -c seçeneği)
-- [x] Faz 12 – sqlite3 ile diferansiyel test (12 şema × 200 = 2400 sorgu + DML akışları, otomatik küçültücü, regresyon testleri, docs/SQLITE_DIFFERENCES.md)
-- [x] Faz 13 – Benchmark (benchmarks/run_benchmarks.py, 100.000 satır, BENCHMARK.md gerçek ölçümler)
-- [x] Faz 14 (bonus) – TCP sunucu (127.0.0.1, JSON-lines), istemci, `--serve`/`--connect`, çoklu istemci (global kilit), istemciye ait transaction
-- [x] Dokümantasyon – README.md (İngilizce, mermaid mimari diyagramı), docs/ARCHITECTURE.md, docs/SQLITE_DIFFERENCES.md, OZET.md (Türkçe, 10 mülakat sorusu), MIT LICENSE
+- [x] Phase 1 – Pager and file format (file header, LRU buffer pool, dirty-page tracking, free list, CRC32)
+- [x] Phase 2 – Record serialization (varints, NULL/INTEGER/REAL/TEXT/BOOLEAN, overflow chains, order-preserving key encoding)
+- [x] Phase 3 – B+Tree (insert/search/delete, byte-based splits, merge/redistribute, leaf chain, cursor, invariant checks, 50,000-operation stress test)
+- [x] Phase 4 – Catalog (minidb_master and minidb_stat system tables; schemas survive close and reopen)
+- [x] Phase 5 – SQL lexer and recursive-descent parser producing an AST (error messages with line/column)
+- [x] Phase 6 – Constraints (PRIMARY KEY, NOT NULL, UNIQUE, DEFAULT, type checking, three-valued logic)
+- [x] Phase 7 – Executor (Volcano: SeqScan, IndexScan, Filter, Project, NestedLoopJoin, HashJoin, external merge Sort, HashAggregate, Limit, Distinct)
+- [x] Phase 8 – Secondary indexes (key + rowid, non-unique keys, kept in sync by INSERT/UPDATE/DELETE, `check_integrity()`)
+- [x] Phase 9 – Cost-based planner (statistics, IndexScan vs. SeqScan, HashJoin vs. NestedLoop, predicate pushdown, EXPLAIN, ANALYZE)
+- [x] Phase 10 – Transactions and durability (BEGIN/COMMIT/ROLLBACK, redo WAL, checkpoint, recovery, msvcrt lock, process-kill crash tests)
+- [x] Phase 11 – CLI (REPL, multi-line statements, .tables/.schema/.indexes/.timer/.import/.export/.help/.quit, stdin redirection, -c option)
+- [x] Phase 12 – Differential testing against sqlite3 (12 schemas × 200 = 2,400 queries + DML streams, automatic shrinker, regression tests, docs/SQLITE_DIFFERENCES.md)
+- [x] Phase 13 – Benchmark (benchmarks/run_benchmarks.py, 100,000 rows, real measurements in BENCHMARK.md)
+- [x] Phase 14 (bonus) – TCP server (127.0.0.1, JSON lines), client, `--serve`/`--connect`, multiple clients (global lock), per-client transactions
+- [x] Documentation – README.md (with a mermaid architecture diagram), docs/ARCHITECTURE.md, docs/SQLITE_DIFFERENCES.md, MIT LICENSE
 
-## Sıradaki adım
+## Next step
 
-Tüm fazlar tamamlandı. Son durum: 311 hızlı + 7 yavaş test, hepsi geçiyor (skip/xfail yok).
-Olası ileri işler: join sıralaması optimizasyonu, OR/IN için indeks kullanımı, VACUUM, eşzamanlı okuyucular.
+All phases are complete. Current state: 311 fast + 7 slow tests, all passing (no skip/xfail).
+Possible future work: join reordering, index use for OR/IN, VACUUM, concurrent readers.
 
-## Kararlar
+## Decisions
 
-1. **Sayfa düzeni:** 4096 byte'lık sayfanın son 4 byte'ı CRC32 checksum. Sayfa 0 dosya başlığı
-   (magic, sürüm, sayfa boyutu, sayfa sayısı, free list başı/uzunluğu, şema çerezi, değişiklik sayacı).
-   Gerekçe: checksum'ı sona koymak içerik ofsetlerini basit tutar; her okuma doğrulanır.
-2. **Buffer pool çözülmüş nesneleri tutar:** Önbellekte ham byte yerine çözülmüş sayfa nesneleri
-   (B+Tree düğümü = Python listeleri) tutulur, byte'a çevirme sadece commit anında yapılır.
-   Gerekçe: saf Python'da her erişimde sayfa parse etmek en büyük maliyet olurdu.
-3. **No-steal, iki ayrı havuz:** Temiz sayfalar LRU `OrderedDict`'te, kirli sayfalar ayrı bir
-   sözlükte tutulur. Kirli sayfalar hiçbir zaman tahliye edilmez; kapasite sadece temiz sayfalara
-   uygulanır. Sonuç: bir transaction'ın boyutu belleğe sığmalıdır (bilinen sınırlama).
-4. **İfade düzeyi geri alma (statement savepoint):** Bir ifade bir sayfaya ilk kez yazarken sayfanın
-   önceki kirli kopyası (temizse sadece "temizdi" bilgisi) günlüğe alınır. Açık bir transaction
-   içinde başarısız olan ifade, önceki ifadeleri bozmadan geri alınır (SQLite davranışı).
-5. **Free list:** Boşaltılan sayfalar tek bağlı liste olarak (her serbest sayfa bir sonrakini
-   gösterir) tutulur; tahsis önce free list'ten yapılır.
-6. **Yeni dosya:** Boyutu bir sayfadan küçük dosya (boş ya da oluşturma sırasında yarım kalmış) yeni
-   veritabanı kabul edilir ve baştan başlatılır.
-7. **Kayıt formatı:** varint sütun sayısı + her sütun için tip etiketi ve yükü. INTEGER zig-zag varint,
-   REAL 8 byte double, TEXT varint uzunluk + UTF-8. 0 ve 1 için yüksüz özel etiketler (BOOLEAN bunları
-   kullanır). BOOLEAN ayrı bir tip olarak saklanmaz, 0/1 tamsayıdır.
-8. **Sıralamayı koruyan (memcomparable) anahtarlar:** B+Tree anahtarları `bytes`; karşılaştırma C'de
-   yapılan byte karşılaştırmasıdır. NULL < sayılar < TEXT. Sayılar `float(v)` + 2 byte kalan ile
-   kodlanır; böylece INTEGER ve REAL 2**53 üstünde bile tam doğru karşılaştırılır. Her bileşen
-   önek-özgür (prefix-free) olduğundan bileşik anahtar basit birleştirmedir ve bitleri ters çevirmek
-   sırayı tersine çevirir (ORDER BY DESC için kullanılır).
-9. **Overflow:** 800 byte'tan uzun değerler tamamen overflow sayfa zincirine taşınır; yaprakta sadece
-   (toplam uzunluk, ilk sayfa) referansı kalır. Böylece bir yaprak hücresi en fazla ~1330 byte olur ve
-   her bölmede iki yarı da sayfaya sığar.
-10. **B+Tree kapasitesi bayt cinsinden:** Anahtarlar değişken uzunlukta olduğu için düğüm dolu/az dolu
-    kararı hücre sayısıyla değil bayt ile verilir. Taşan düğüm bayt orta noktasından bölünür; çeyrekten az
-    dolu kök-dışı düğüm kardeşiyle birleştirilir, sığmıyorsa girdiler eşit dağıtılır. Ayraç değişince
-    ebeveyn taşabileceği için silme yolu da bölme sonucunu yukarı taşıyabilir.
-11. **Sabit kök sayfası:** Kök bölünürken içeriği yeni bir sayfaya taşınır, kök numarası değişmez; tek
-    çocuklu iç kök çocuğunu içine çeker. Böylece katalogdaki kök sayfa numaraları hiç güncellenmez.
-12. **Invariant'lar:** anahtar sırası ve ayraç sınırları, iç düğümde `len(keys)+1` çocuk ve en az bir
-    anahtar, kök dışı yaprak boş değil, tüm yapraklar aynı derinlikte, bayt sayacı doğru, yaprak zinciri
-    sıralı yapraklarla aynı, overflow uzunlukları doğru, hiçbir sayfa iki kez kullanılmıyor. Minimum
-    doluluk invariant olarak *kontrol edilmez*: ayraç kısalması veya değer küçültme (replace) bir düğümü
-    yeniden dengelemeden eşiğin altına düşürebilir; bu doğruluk değil sadece alan verimliliği sorunudur.
-13. **Katalog JSON tanımı tutar:** `minidb_master` satırı (type, name, tbl_name, rootpage, sql,
-    definition). `sql` insanlar için üretilmiş CREATE metnidir; şema açılışta `definition` JSON'undan
-    kurulur. Gerekçe: depolama formatı SQL gramerinden bağımsız kalır, katalog parser'a bağımlı olmaz.
-    Bu yüzden DEFAULT sadece sabit (literal) değer kabul eder.
-14. **Otomatik indeksler:** PRIMARY KEY ve her UNIQUE grubu için `minidb_autoindex_<tablo>_<n>` adlı
-    benzersiz indeks oluşturulur (aynı sütun listesi bir kez). PRIMARY KEY sütunları NOT NULL olur.
-    Otomatik indeksler DROP INDEX ile silinemez. Tablo ve indeks adları aynı ad alanını paylaşır,
-    büyük/küçük harf duyarsızdır; `minidb_` öneki sisteme ayrılmıştır.
-15. **Rowid:** Yeni satırın rowid'i tablodaki en büyük rowid + 1'dir (SQLite'ın AUTOINCREMENT'siz
-    davranışı). En sondaki satır silinirse rowid'i tekrar kullanılabilir.
-16. **Ayrılmış kelime kümesi küçük tutuldu:** Sadece gerçekten belirsizlik yaratan kelimeler (SELECT,
-    FROM, JOIN, NULL...) ayrılmıştır; KEY, TRANSACTION, CONSTRAINT gibi kelimeler bağlamsal olarak
-    tanınır. Böylece `name`, `key`, `value` gibi sütun adları tırnaksız kullanılabilir.
-17. **AST değişmez ve yapısal olarak karşılaştırılabilir:** Tüm düğümler `frozen` dataclass; konum
-    bilgisi karşılaştırmaya katılmaz. Planlayıcı SELECT ifadesini GROUP BY ifadesiyle bu sayede eşler.
-    "GROUP BY'da olmayan sütun" hatası isim çözümlemesi gerektirdiği için planlayıcıda (binder) verilir.
-18. **Ek sözdizimi:** CASE, CAST, EXISTS ve skaler alt sorgu (korelasyonsuz), `||` birleştirme,
-    `?` parametreleri, `LIMIT a, b` biçimi de desteklenir. FROM içinde alt sorgu desteklenmez.
-19. **İfade derleyici:** AST her satır için yorumlanmaz; bir kez Python closure ağacına derlenir
-    (sütun erişimi `operator.itemgetter`, sabit karşılaştırmalar özel closure).
-20. **Volcano + generator:** Her operatör `open/next/close` arayüzü sunar; içeride Python generator'ları
-    zincirlenir (çekme tabanlı, satır satır akış, düşük ek yük).
-21. **Gizli rowid sütunu:** Tablo taramaları satırın sonuna rowid ekler; `SELECT *` bunu göstermez ama
-    `SELECT rowid` çalışır. UPDATE/DELETE hedef satırları önce tamamen toplar (Halloween problemi).
-22. **Tip kontrolü katı:** INTEGER sütun tam sayı (ve tam sayı değerli REAL) kabul eder, REAL sütun
-    INTEGER'ı REAL'e çevirir, TEXT sadece metin, BOOLEAN sadece 0/1. SQLite'ın tip yakınlığı (affinity)
-    dönüşümleri ('5' → 5) yapılmaz, açık bir tip hatası verilir. Tipsiz sütun (ANY) her şeyi kabul eder.
-    Metin üzerinde aritmetik de tip hatasıdır.
-23. **INTEGER PRIMARY KEY otomatik değer:** Tek sütunlu INTEGER PRIMARY KEY değeri verilmezse
-    `max(pk)+1` atanır (rowid'den bağımsız, PK benzersiz indeksinden okunur).
-24. **Sıralama anahtarı:** ORDER BY anahtarları sıralamayı koruyan bayt dizileridir; DESC bileşen
-    bitleri ters çevrilir. Böylece hem bellek içi sıralama hem dış birleştirme (heapq.merge) sadece
-    `bytes` karşılaştırır. Bellek limiti satır sayısıyla tanımlıdır (`SORT_MEMORY_ROWS`); aşılınca
-    sıralı "run" dosyaya yazılır, 64'ten fazla run varsa çok geçişli birleştirme yapılır; dosyalar
-    `finally` içinde kapatılıp silinir.
-25. **NestedLoopJoin iç tarafı bir kez belleğe alır:** Alt sorgular korelasyonsuz olduğundan iç girdi
-    dış satıra bağlı değildir; her dış satır için yeniden taramak yerine bir kez materialize edilir.
-26. **Açık transaction içinde ifade hatası:** Sadece o ifade geri alınır, transaction açık kalır
-    (SQLite davranışı). Autocommit modunda ifade kendi transaction'ında çalışır.
-27. **SUM taşması hata verir, TOTAL vermez;** REAL toplamlar Neumaier (Kahan) toplamıyla yapılır.
-28. **İndeks anahtarı = sütun değerleri + rowid:** Benzersiz olmayan indekste aynı değerler rowid ile
-    ayrışır ve rowid sırasında durur. Benzersizlik, aynı önekle (rowid hariç) başka girdi var mı diye
-    önek taramasıyla kontrol edilir; NULL içeren anahtarlar birbirinden farklı sayılır.
-29. **`check_integrity()`:** Tüm B+Tree invariant'ları, her indeksin tabloyla birebir eşleşmesi ve her
-    sayfanın tam olarak bir sahibi olması (ağaç, overflow, free list, başlık) kontrol edilir. Testler ve
-    crash testleri bunu kullanır.
-30. **Maliyet modeli satır ziyareti sayar:** SeqScan = N, IndexScan = log2(N) + M·3 (rastgele erişim
-    katsayısı), HashJoin = L + 1.5·R, NestedLoop = L·R. Seçicilik ANALYZE istatistiklerinden (satır
-    sayısı, ayrık değer, NULL sayısı, min/max) gelir; yoksa sabit tahminler (eşitlik 10 satır, aralık
-    %25) kullanılır. Bu yüzden ANALYZE öncesi düşük kardinaliteli indeksli sütunda IndexScan, sonrasında
-    SeqScan seçilir (test edildi).
-31. **IndexScan kapsamı:** İndeks sütunlarının önekinde eşitlik + sonraki sütunda alt/üst sınır
-    (`<, <=, >, >=, BETWEEN`, ters yazılmış `5 < x` dahil). Sınır ifadeleri sabit olmalı (literal,
-    parametre, sabit aritmetik). Kullanılan koşullar filtreden çıkarılır; aralık taramalarında NULL'lar
-    anahtar aralığıyla dışarıda bırakılır. OR ve IN listeleri indeks kullanmaz.
-32. **Join sırası FROM sırasıdır (left-deep);** join sıralaması optimize edilmez. Sağ girdi hash
-    tablosuna alınır.
-33. **WAL: tam sayfa redo günlüğü.** Commit, kirli sayfaları tam görüntü olarak + commit kaydıyla
-    `.wal` dosyasına tek `write` ile ekler ve `os.fsync` yapar. Ana dosyaya sadece checkpoint yazar.
-    Okumalar önce WAL indeksine (sayfa → ofset) bakar. Her çerçevenin CRC32'si WAL tuzunu (salt) da
-    içerir; böylece sıfırlamadan önceki eski çerçeveler asla geçerli sayılmaz.
-34. **Checkpoint sırası:** WAL'daki son sürümler ana dosyaya yazılır → ana dosya fsync → WAL aynı handle
-    ile sıfırlanır (yeni salt'lı başlık + truncate + fsync). WAL silinmez/yeniden adlandırılmaz.
-    Otomatik checkpoint 2000 çerçevede ve kapanışta yapılır.
-35. **Recovery pager'dan önce çalışır:** Checkpoint ortasında çökme ana dosyada yırtık sayfa bırakabilir;
-    recovery ana dosyayı açmadan önce commit edilmiş WAL çerçevelerini yeniden uygular, sonra WAL'ı
-    sıfırlar. İlk geçersiz/eksik çerçevede tarama durur (yarım kuyruk atılır).
-36. **Kilit:** `<db>.lock` dosyasının ilk baytı `msvcrt.locking(LK_NBLCK)` ile kilitlenir ve veritabanı
-    açık kaldıkça tutulur. Kilit dosyanın varlığına değil, işletim sistemi kilidine dayanır; süreç
-    ölünce kilit kendiliğinden bırakılır. Windows dışı sistemlerde (sadece taşınabilirlik için) aynı
-    işi `fcntl.flock` yapar; bu modül sadece msvcrt yoksa ve tembel olarak yüklenir.
-37. **Crash testi doğrulaması:** Çocuk süreç her COMMIT'ten sonra numara yazar; ebeveyn rastgele anda
-    `kill()` (TerminateProcess) yapar. Sonra: bildirilen her transaction eksiksiz, numaralar kesintisiz,
-    commit edilmemiş büyük transaction'dan hiç satır yok ve `check_integrity()` temiz olmalı. Farklı
-    otomatik checkpoint eşikleriyle çökme checkpoint sırasında da test edilir.
-38. **CLI çıktısı:** Sonuçlar kutulu tablo; sayılar sağa, metin sola hizalı; NULL "NULL" yazılır;
-    EXPLAIN ham girintili ağaç olarak basılır. Hatalar stderr'e `Error: ...` olarak yazılır, işlem
-    devam eder; betik modunda hata olduysa çıkış kodu 1'dir. İstem (prompt) sadece etkileşimli
-    terminalde gösterilir. Hata konumları ifadenin kendisine görelidir.
-39. **.import:** İlk satır sütun adlarıdır. Tablo yoksa tipler veriden çıkarılarak (INTEGER/REAL/TEXT)
-    oluşturulur; boş hücre NULL'dır; tüm satırlar tek transaction'da eklenir. **.export** başlık satırı
-    yazar, NULL boş hücre olur.
-40. **Nokta komutları SQL ile çalışır** (`minidb_master` sorguları); böylece aynı kabuk hem yerel
-    veritabanıyla hem TCP istemcisiyle çalışabilir.
-41. **Diferansiyel test yapılandırılmış sorgu üretir:** Sorgular metin değil küçük nesneler (`Query`)
-    olarak üretilir; uyuşmazlıkta otomatik küçültücü WHERE terimlerini, HAVING/LIMIT/DISTINCT/ORDER BY'ı
-    ve veri satırlarını (ikiye bölerek) siler, çalıştırılabilir SQL betiği basar. Karşılaştırma: ORDER BY
-    tüm çıktı sütunlarını kapsıyorsa birebir liste, değilse multiset + sıralama anahtarı dizisi; REAL
-    değerler 1e-9 toleranslı; tamsayı/REAL tip farkı da hata sayılır.
-42. **Diferansiyel test sonuçları:** Test paketindeki 2400 sorgunun yanında geliştirme sırasında ~80.000
-    ek rastgele sorgu çalıştırıldı. Motor hatası bulunmadı; bulunan tek uyumsuzluk SQLite'ın sabit
-    tamsayı ifadesini GROUP BY'da sıra numarası sayması oldu (belgelendi, üreteçten çıkarıldı, regresyon
-    testi eklendi). Üretecin `--5` (yorum) üretme hatası da bu sırada bulundu.
-43. **Benchmark'ta "indekssiz" sorgu `id + 0` ile yapılır:** İfade iki motorda da indeks eşleştiricisinden
-    gizlenir ve tam taramaya zorlanır; aynı tablo üzerinde indeksli/indekssiz karşılaştırma yapılır.
-44. **Ekleme (append) bölmesi:** En sağdaki yaprağın sonuna ekleme yapılırken taşma olursa sol düğüm
-    dolu bırakılır, sadece yeni anahtar sağa gider (iç düğümlerde de aynısı). Artan rowid'lerle toplu
-    yüklemede sayfalar ~%50 yerine ~%100 dolu olur (dosya boyutu yarıya indi, test edildi).
-45. **Sunucu:** `ThreadingTCPServer`, istemci başına bir thread, sadece 127.0.0.1. Buffer pool thread-safe
-    olmadığı için tüm veritabanı çağrıları tek global kilit (Condition) ile sıralanır. BEGIN ile açılan
-    transaction onu açan istemciye aittir; diğer istemciler `busy_timeout` (varsayılan 5 sn) kadar bekler,
-    sonra "database is busy" hatası alır. Bağlantısı kopan istemcinin açık transaction'ı geri alınır.
-    Hata türleri JSON'da taşınır ve istemcide aynı istisna sınıfı yeniden oluşturulur.
+1. **Page layout:** the last 4 bytes of each 4,096-byte page are a CRC32 checksum. Page 0 is the file
+   header (magic, version, page size, page count, free-list head/length, schema cookie, change counter).
+   Rationale: a trailing checksum keeps content offsets simple, and every read is verified.
+2. **The buffer pool caches decoded objects:** the cache holds decoded page objects (a B+Tree node is
+   a set of Python lists) instead of raw bytes; pages are serialized only at commit.
+   Rationale: in pure Python, parsing a page on every access would be the dominant cost.
+3. **No-steal, two pools:** clean pages live in an LRU `OrderedDict`, dirty pages in a separate dict.
+   Dirty pages are never evicted; the capacity applies to clean pages only. Consequence: a
+   transaction must fit in memory (known limitation).
+4. **Statement-level rollback (statement savepoint):** the first time a statement writes a page, the
+   page's previous dirty copy (or just "it was clean") is journaled. A failing statement inside an
+   explicit transaction is undone without affecting earlier statements (SQLite behaviour).
+5. **Free list:** freed pages form a singly linked list (each free page points to the next);
+   allocation takes pages from the free list first.
+6. **New file:** a file smaller than one page (empty, or torn during creation) is treated as a new
+   database and initialized from scratch.
+7. **Record format:** varint column count + a type tag and payload per column. INTEGER is a zig-zag
+   varint, REAL an 8-byte double, TEXT a varint length + UTF-8. Payload-free tags exist for 0 and 1
+   (used by BOOLEAN). BOOLEAN is not a separate stored type; it is the integer 0/1.
+8. **Order-preserving (memcomparable) keys:** B+Tree keys are `bytes`, compared with byte comparison
+   in C. NULL < numbers < TEXT. Numbers are encoded as `float(v)` + a 2-byte remainder, so INTEGER
+   and REAL compare exactly even above 2**53. Every component is prefix-free, so a composite key is a
+   plain concatenation, and inverting the bits reverses the order (used for ORDER BY DESC).
+9. **Overflow:** values longer than 800 bytes move entirely to an overflow chain; the leaf keeps only
+   a (total length, first page) reference. A leaf cell is therefore at most ~1,330 bytes and both
+   halves of every split fit in a page.
+10. **B+Tree capacity in bytes:** keys have variable length, so full/under-full decisions use bytes,
+    not cell counts. An overflowing node splits at its byte midpoint; a non-root node less than a
+    quarter full is merged with a sibling, or the entries are redistributed evenly if they do not fit.
+    A changed separator can overflow the parent, so the delete path can also propagate a split upward.
+11. **Fixed root page:** when the root splits, its content moves to a new page and the root number stays
+    the same; an internal root with a single child absorbs that child. Root page numbers in the
+    catalog therefore never change.
+12. **Invariants:** key order and separator bounds, `len(keys)+1` children and at least one key per
+    internal node, non-empty non-root leaves, equal leaf depth, accurate byte counters, a leaf chain
+    matching the in-order leaves, correct overflow lengths, no page used twice. Minimum fill is *not*
+    checked as an invariant: a shorter separator or a smaller replacement value can drop a node below
+    the threshold without rebalancing; that affects space efficiency only, not correctness.
+13. **The catalog stores a JSON definition:** a `minidb_master` row is (type, name, tbl_name, rootpage,
+    sql, definition). `sql` is generated CREATE text for humans; the schema is rebuilt from the
+    `definition` JSON on open. Rationale: the storage format stays independent of the SQL grammar and
+    the catalog does not depend on the parser. Consequently DEFAULT accepts constant values only.
+14. **Automatic indexes:** PRIMARY KEY and each UNIQUE group get a unique index named
+    `minidb_autoindex_<table>_<n>` (one per distinct column list). PRIMARY KEY columns become NOT NULL.
+    Automatic indexes cannot be dropped with DROP INDEX. Tables and indexes share one case-insensitive
+    namespace; the `minidb_` prefix is reserved.
+15. **Rowid:** a new row gets the largest rowid in the table + 1 (SQLite's behaviour without
+    AUTOINCREMENT). The rowid of a deleted last row can be reused.
+16. **Small reserved-word set:** only words that would cause ambiguity (SELECT, FROM, JOIN, NULL, ...)
+    are reserved; KEY, TRANSACTION, CONSTRAINT and similar words are recognized by context, so column
+    names like `name`, `key` and `value` work without quoting.
+17. **Immutable, structurally comparable AST:** every node is a `frozen` dataclass and source positions
+    are excluded from comparison, which lets the planner match a SELECT expression with a GROUP BY
+    expression. The "column not in GROUP BY" error needs name resolution, so the planner (binder)
+    raises it.
+18. **Extra syntax:** CASE, CAST, EXISTS and (uncorrelated) scalar subqueries, `||` concatenation, `?`
+    parameters and the `LIMIT a, b` form are supported. Subqueries in FROM are not.
+19. **Expression compiler:** the AST is not interpreted per row; it is compiled once into a tree of
+    Python closures (column access via `operator.itemgetter`, specialized closures for comparisons
+    with constants).
+20. **Volcano + generators:** every operator exposes `open/next/close`; internally Python generators
+    are chained (pull-based, row-at-a-time, low overhead).
+21. **Hidden rowid column:** table scans append the rowid to each row; `SELECT *` hides it but
+    `SELECT rowid` works. UPDATE/DELETE collect their target rows first (Halloween problem).
+22. **Strict type checking:** INTEGER columns accept integers (and integral REALs), REAL columns
+    convert INTEGER to REAL, TEXT accepts text only, BOOLEAN accepts 0/1 only. SQLite's type-affinity
+    conversions ('5' → 5) are not applied; an explicit type error is raised. Untyped (ANY) columns
+    accept anything. Arithmetic on text is also a type error.
+23. **INTEGER PRIMARY KEY auto-value:** when a single-column INTEGER PRIMARY KEY value is omitted,
+    `max(pk)+1` is assigned (independent of the rowid, read from the PK's unique index).
+24. **Sort keys:** ORDER BY keys are order-preserving byte strings with the bits of DESC components
+    inverted, so both the in-memory sort and the external merge (heapq.merge) compare `bytes` only.
+    The memory limit is a row count (`SORT_MEMORY_ROWS`); when exceeded, a sorted run is written to a
+    file, more than 64 runs trigger a multi-pass merge, and files are closed and deleted in `finally`.
+25. **NestedLoopJoin materializes the inner side once:** subqueries are uncorrelated, so the inner input
+    does not depend on the outer row; it is materialized once instead of being rescanned per row.
+26. **Statement errors inside an explicit transaction:** only that statement is undone and the
+    transaction stays open (SQLite behaviour). In autocommit mode each statement runs in its own
+    transaction.
+27. **SUM overflow is an error, TOTAL never overflows;** REAL sums use Neumaier (Kahan) summation.
+28. **Index key = column values + rowid:** in a non-unique index, equal values are distinguished by
+    rowid and kept in rowid order. Uniqueness is checked with a prefix scan for another entry with the
+    same prefix (excluding the rowid); keys containing NULL are treated as distinct.
+29. **`check_integrity()`:** verifies every B+Tree invariant, that each index matches its table
+    exactly, and that every page has exactly one owner (tree, overflow, free list, header). Tests
+    and crash tests use it.
+30. **The cost model counts row visits:** SeqScan = N, IndexScan = log2(N) + M·3 (random-access
+    factor), HashJoin = L + 1.5·R, NestedLoop = L·R. Selectivity comes from ANALYZE statistics (row
+    count, distinct values, NULL count, min/max); otherwise fixed guesses are used (10 rows for an
+    equality, 25% for a range). As a result an indexed low-cardinality column uses IndexScan before
+    ANALYZE and SeqScan after it (tested).
+31. **IndexScan scope:** equality on a prefix of the index columns + a lower/upper bound on the next
+    column (`<, <=, >, >=, BETWEEN`, including the reversed form `5 < x`). Bounds must be constant
+    (literal, parameter, constant arithmetic). Consumed conditions are removed from the filter; range
+    scans exclude NULLs through the key range. OR and IN lists do not use indexes.
+32. **Join order is FROM order (left-deep);** joins are not reordered. The right input is the hash
+    join's build side.
+33. **WAL: full-page redo log.** A commit appends the dirty pages as full images + a commit record to
+    the `.wal` file in a single `write` and calls `os.fsync`. Only checkpoints write to the main file.
+    Reads consult the WAL index (page → offset) first. Each frame's CRC32 includes the WAL salt, so
+    stale frames from before a reset are never considered valid.
+34. **Checkpoint order:** the newest WAL versions are written to the main file → main file fsync →
+    the WAL is reset through the same handle (new salted header + truncate + fsync). The WAL is never
+    deleted or renamed. Automatic checkpoints run every 2,000 frames and on close.
+35. **Recovery runs before the pager:** a crash during a checkpoint can leave torn pages in the main
+    file; recovery re-applies the committed WAL frames before the main file is opened, then resets
+    the WAL. The scan stops at the first invalid or incomplete frame (the torn tail is discarded).
+36. **Lock:** the first byte of `<db>.lock` is locked with `msvcrt.locking(LK_NBLCK)` and held while the
+    database is open. The lock relies on the OS lock, not on the file existing, and is released
+    automatically when the process dies. On non-Windows systems (for portability only) `fcntl.flock`
+    does the same job; that module is loaded lazily and only when msvcrt is unavailable.
+37. **Crash-test verification:** the child process prints a number after each COMMIT; the parent calls
+    `kill()` (TerminateProcess) at a random moment. Afterwards every reported transaction must be
+    complete, numbers contiguous, no rows from the uncommitted large transaction present, and
+    `check_integrity()` clean. Different auto-checkpoint thresholds also exercise crashes during a
+    checkpoint.
+38. **CLI output:** results are boxed tables; numbers right-aligned, text left-aligned; NULL printed
+    as "NULL"; EXPLAIN printed as a raw indented tree. Errors go to stderr as `Error: ...` and
+    processing continues; in script mode the exit code is 1 if any error occurred. The prompt is only
+    shown on an interactive terminal. Error positions are relative to the statement.
+39. **.import:** the first row holds column names. If the table does not exist it is created with types
+    inferred from the data (INTEGER/REAL/TEXT); empty cells are NULL; all rows are inserted in one
+    transaction. **.export** writes a header row and NULL as an empty cell.
+40. **Dot commands run SQL** (queries on `minidb_master`), so the same shell works with both a local
+    database and the TCP client.
+41. **The differential test generates structured queries:** queries are small objects (`Query`), not
+    text; on a mismatch the shrinker removes WHERE terms, HAVING/LIMIT/DISTINCT/ORDER BY and data rows
+    (by halving) and prints a runnable SQL script. Comparison: an exact list when ORDER BY covers every
+    output column, otherwise a multiset + the sequence of sort keys; REAL values with a 1e-9
+    tolerance; an INTEGER/REAL type difference also counts as a mismatch.
+42. **Differential test results:** besides the 2,400 queries in the suite, ~80,000 extra random queries
+    were run during development. No engine bug was found; the only incompatibility was SQLite treating
+    a constant integer expression in GROUP BY as a column ordinal (documented, excluded from the
+    generator, regression test added). A generator bug that produced `--5` (a comment) was found at the
+    same time.
+43. **"No index" benchmark queries use `id + 0`:** the expression hides the column from the index matcher
+    in both engines and forces a full scan, so indexed and unindexed queries run on the same table.
+44. **Append split:** when an insert at the end of the right-most leaf overflows it, the left node stays
+    full and only the new key moves right (the same applies to internal nodes). Bulk loads with
+    ascending rowids produce ~100% instead of ~50% full pages (file size halved, tested).
+45. **Server:** `ThreadingTCPServer`, one thread per client, 127.0.0.1 only. The buffer pool is not
+    thread-safe, so all database calls are serialized by a single global lock (Condition). A
+    transaction opened with BEGIN belongs to the client that opened it; other clients wait up to
+    `busy_timeout` (default 5 s) and then get a "database is busy" error. A disconnected client's open
+    transaction is rolled back. Error types travel in the JSON response and the client re-raises the
+    same exception class.
 
-## Bilinen sorunlar
+## Known issues
 
-Açık hata yok; skip/xfail ile işaretlenmiş test yok. Tasarımdan gelen sınırlamalar:
+No open bugs; no tests are marked skip/xfail. Limitations by design:
 
-- Bir transaction belleğe sığmalıdır (no-steal; kirli sayfalar commit'e kadar diske yazılmaz).
-- Tek yazar süreç; başka süreçten eşzamanlı okuma yok.
-- Dosya hiç küçülmez (boş sayfalar tekrar kullanılır ama VACUUM yok).
-- Join sırası FROM sırasıdır; OR ve IN koşulları indeks kullanmaz.
-- Benchmark zamanlamaları aynı makinede koşudan koşuya ~1.7 kata kadar değişebiliyor.
+- A transaction must fit in memory (no-steal; dirty pages are not written before commit).
+- Single writer process; no concurrent readers from other processes.
+- The file never shrinks (free pages are reused, but there is no VACUUM).
+- Joins run in FROM order; OR and IN conditions do not use indexes.
+- Benchmark timings vary between runs on the same machine by up to ~1.7x.
