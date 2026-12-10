@@ -13,6 +13,10 @@ Example::
 Transactions: every statement outside ``BEGIN ... COMMIT`` runs in its own
 (autocommit) transaction.  Inside an explicit transaction a failing
 statement is rolled back on its own and the transaction stays open.
+
+Durability: commits go to a write-ahead log (``<db>.wal``) and are
+fsync-ed before ``COMMIT`` returns; a lock file (``<db>.lock``) keeps a
+second process from opening the same database.
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ from typing import Any, Iterable, Iterator, Optional, Sequence
 
 from minidb.catalog.catalog import Catalog
 from minidb.catalog.schema import Column, ColumnStats, TableStats, normalize_type
-from minidb.constants import DEFAULT_CACHE_PAGES, SORT_MEMORY_ROWS
+from minidb.constants import DEFAULT_CACHE_PAGES, SORT_MEMORY_ROWS, WAL_AUTOCHECKPOINT_FRAMES
 from minidb.errors import ExecutionError, SemanticError, TransactionError
 from minidb.execution import values as V
 from minidb.execution.dml import TableAccess, coerce_value
@@ -33,6 +37,8 @@ from minidb.planner.planner import Planner, PlannerOptions, constant_value
 from minidb.sql import ast
 from minidb.sql.parser import Parser
 from minidb.storage.pager import Pager
+from minidb.txn.lock import FileLock
+from minidb.txn.wal import WriteAheadLog
 
 _PARSE_CACHE_SIZE = 256
 
@@ -86,36 +92,78 @@ class Database:
         cache_pages: int = DEFAULT_CACHE_PAGES,
         sort_memory_rows: int = SORT_MEMORY_ROWS,
         temp_dir: Optional[str] = None,
+        wal_autocheckpoint: int = WAL_AUTOCHECKPOINT_FRAMES,
     ) -> None:
-        self.path = os.fspath(path)
+        self.path = os.path.abspath(os.fspath(path))
         self.options = PlannerOptions(sort_memory_rows=sort_memory_rows, temp_dir=temp_dir)
         self._explicit_txn = False
         self._parse_cache: OrderedDict[str, tuple[list[ast.Statement], int]] = OrderedDict()
-        self.pager = Pager(self.path, cache_pages=cache_pages)
+        self._lock = FileLock(self.path)
+        self._lock.acquire()
+        self._wal: Optional[WriteAheadLog] = None
+        self.pager: Optional[Pager] = None  # type: ignore[assignment]
         try:
+            self._wal = WriteAheadLog(self.path, autocheckpoint=wal_autocheckpoint)
+            self.recovered_transactions = self._wal.recover()
+            self.pager = Pager(self.path, cache_pages=cache_pages)
+            self._wal.attach(self.pager)
             if self.pager.is_new:
                 self.pager.begin()
                 Catalog.initialize(self.pager)
                 self.pager.commit()
             self.catalog = Catalog(self.pager)
         except BaseException:
-            self.pager.close()
+            self._release_handles()
             raise
+
+    def _release_handles(self) -> None:
+        if self.pager is not None:
+            self.pager.close()
+        if self._wal is not None:
+            self._wal.close()
+        self._lock.release()
 
     # ------------------------------------------------------------------
     # Connection management
     # ------------------------------------------------------------------
     def close(self) -> None:
-        """Close the database (an open transaction is rolled back)."""
-        if not self.pager.closed:
+        """Close the database.
+
+        An open transaction is rolled back, the WAL is checkpointed into the
+        main file and the lock is released.
+        """
+        if self.pager is None or self.pager.closed:
+            return
+        try:
             if self.pager.in_transaction:
                 self.pager.rollback()
             self._explicit_txn = False
-            self.pager.close()
+            if self._wal is not None:
+                self._wal.checkpoint()
+        finally:
+            self._release_handles()
+
+    def checkpoint(self) -> int:
+        """Copy committed WAL pages into the main file; returns the page count."""
+        self._check_open()
+        if self.pager.in_transaction:
+            raise TransactionError("cannot checkpoint inside a transaction")
+        return self._wal.checkpoint() if self._wal is not None else 0
+
+    def _simulate_crash(self) -> None:
+        """Testing aid: drop every handle as if the process had died.
+
+        Nothing is rolled back or checkpointed; dirty pages are simply lost.
+        """
+        self._release_handles()
+
+    @property
+    def wal(self) -> Optional[WriteAheadLog]:
+        return self._wal
 
     @property
     def closed(self) -> bool:
-        return self.pager.closed
+        return self.pager is None or self.pager.closed
 
     def __enter__(self) -> "Database":
         return self
@@ -144,7 +192,7 @@ class Database:
         return entry
 
     def _check_open(self) -> None:
-        if self.pager.closed:
+        if self.pager is None or self.pager.closed:
             raise ExecutionError("database is closed")
 
     def execute(self, sql: str, params: Sequence[Any] = ()) -> Result:

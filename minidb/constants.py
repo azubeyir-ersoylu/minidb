@@ -85,7 +85,7 @@ INT64_MAX: int = 2**63 - 1
 #: Magic bytes at the start of the WAL file (8 bytes).
 WAL_MAGIC: bytes = b"MDBWAL\x00\x01"
 
-#: Size of the WAL file header: magic, version, page size, salt, checksum.
+#: Size of the WAL file header: magic, version, page size, salt.
 WAL_HEADER_SIZE: int = 24
 
 #: Size of a WAL frame header: kind, txn id, page number, extra, checksum.

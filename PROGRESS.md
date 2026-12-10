@@ -11,10 +11,11 @@
 - [x] Faz 7 – Executor (Volcano: SeqScan, IndexScan, Filter, Project, NestedLoopJoin, HashJoin, external merge Sort, HashAggregate, Limit, Distinct)
 - [x] Faz 8 – İkincil indeksler (anahtar + rowid, benzersiz olmayan anahtarlar, INSERT/UPDATE/DELETE ile senkron, `check_integrity()`)
 - [x] Faz 9 – Maliyet tabanlı planlayıcı (istatistikler, IndexScan/SeqScan seçimi, HashJoin/NestedLoop seçimi, predicate pushdown, EXPLAIN, ANALYZE)
+- [x] Faz 10 – Transaction ve dayanıklılık (BEGIN/COMMIT/ROLLBACK, redo WAL, checkpoint, recovery, msvcrt kilidi, süreç öldürmeli crash testleri)
 
 ## Sıradaki adım
 
-Faz 10 – Transaction ve dayanıklılık (WAL, checkpoint, recovery, kilit dosyası, crash testleri).
+Faz 11 – CLI (REPL, nokta komutları, stdin yönlendirmesi).
 
 ## Kararlar
 
@@ -113,6 +114,24 @@ Faz 10 – Transaction ve dayanıklılık (WAL, checkpoint, recovery, kilit dosy
     anahtar aralığıyla dışarıda bırakılır. OR ve IN listeleri indeks kullanmaz.
 32. **Join sırası FROM sırasıdır (left-deep);** join sıralaması optimize edilmez. Sağ girdi hash
     tablosuna alınır.
+33. **WAL: tam sayfa redo günlüğü.** Commit, kirli sayfaları tam görüntü olarak + commit kaydıyla
+    `.wal` dosyasına tek `write` ile ekler ve `os.fsync` yapar. Ana dosyaya sadece checkpoint yazar.
+    Okumalar önce WAL indeksine (sayfa → ofset) bakar. Her çerçevenin CRC32'si WAL tuzunu (salt) da
+    içerir; böylece sıfırlamadan önceki eski çerçeveler asla geçerli sayılmaz.
+34. **Checkpoint sırası:** WAL'daki son sürümler ana dosyaya yazılır → ana dosya fsync → WAL aynı handle
+    ile sıfırlanır (yeni salt'lı başlık + truncate + fsync). WAL silinmez/yeniden adlandırılmaz.
+    Otomatik checkpoint 2000 çerçevede ve kapanışta yapılır.
+35. **Recovery pager'dan önce çalışır:** Checkpoint ortasında çökme ana dosyada yırtık sayfa bırakabilir;
+    recovery ana dosyayı açmadan önce commit edilmiş WAL çerçevelerini yeniden uygular, sonra WAL'ı
+    sıfırlar. İlk geçersiz/eksik çerçevede tarama durur (yarım kuyruk atılır).
+36. **Kilit:** `<db>.lock` dosyasının ilk baytı `msvcrt.locking(LK_NBLCK)` ile kilitlenir ve veritabanı
+    açık kaldıkça tutulur. Kilit dosyanın varlığına değil, işletim sistemi kilidine dayanır; süreç
+    ölünce kilit kendiliğinden bırakılır. Windows dışı sistemlerde (sadece taşınabilirlik için) aynı
+    işi `fcntl.flock` yapar; bu modül sadece msvcrt yoksa ve tembel olarak yüklenir.
+37. **Crash testi doğrulaması:** Çocuk süreç her COMMIT'ten sonra numara yazar; ebeveyn rastgele anda
+    `kill()` (TerminateProcess) yapar. Sonra: bildirilen her transaction eksiksiz, numaralar kesintisiz,
+    commit edilmemiş büyük transaction'dan hiç satır yok ve `check_integrity()` temiz olmalı. Farklı
+    otomatik checkpoint eşikleriyle çökme checkpoint sırasında da test edilir.
 
 ## Bilinen sorunlar
 
