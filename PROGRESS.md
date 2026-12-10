@@ -12,10 +12,11 @@
 - [x] Faz 8 – İkincil indeksler (anahtar + rowid, benzersiz olmayan anahtarlar, INSERT/UPDATE/DELETE ile senkron, `check_integrity()`)
 - [x] Faz 9 – Maliyet tabanlı planlayıcı (istatistikler, IndexScan/SeqScan seçimi, HashJoin/NestedLoop seçimi, predicate pushdown, EXPLAIN, ANALYZE)
 - [x] Faz 10 – Transaction ve dayanıklılık (BEGIN/COMMIT/ROLLBACK, redo WAL, checkpoint, recovery, msvcrt kilidi, süreç öldürmeli crash testleri)
+- [x] Faz 11 – CLI (REPL, çok satırlı sorgular, .tables/.schema/.indexes/.timer/.import/.export/.help/.quit, stdin yönlendirmesi, -c seçeneği)
 
 ## Sıradaki adım
 
-Faz 11 – CLI (REPL, nokta komutları, stdin yönlendirmesi).
+Faz 12 – sqlite3 ile diferansiyel test.
 
 ## Kararlar
 
@@ -132,6 +133,15 @@ Faz 11 – CLI (REPL, nokta komutları, stdin yönlendirmesi).
     `kill()` (TerminateProcess) yapar. Sonra: bildirilen her transaction eksiksiz, numaralar kesintisiz,
     commit edilmemiş büyük transaction'dan hiç satır yok ve `check_integrity()` temiz olmalı. Farklı
     otomatik checkpoint eşikleriyle çökme checkpoint sırasında da test edilir.
+38. **CLI çıktısı:** Sonuçlar kutulu tablo; sayılar sağa, metin sola hizalı; NULL "NULL" yazılır;
+    EXPLAIN ham girintili ağaç olarak basılır. Hatalar stderr'e `Error: ...` olarak yazılır, işlem
+    devam eder; betik modunda hata olduysa çıkış kodu 1'dir. İstem (prompt) sadece etkileşimli
+    terminalde gösterilir. Hata konumları ifadenin kendisine görelidir.
+39. **.import:** İlk satır sütun adlarıdır. Tablo yoksa tipler veriden çıkarılarak (INTEGER/REAL/TEXT)
+    oluşturulur; boş hücre NULL'dır; tüm satırlar tek transaction'da eklenir. **.export** başlık satırı
+    yazar, NULL boş hücre olur.
+40. **Nokta komutları SQL ile çalışır** (`minidb_master` sorguları); böylece aynı kabuk hem yerel
+    veritabanıyla hem TCP istemcisiyle çalışabilir.
 
 ## Bilinen sorunlar
 
