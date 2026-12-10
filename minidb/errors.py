@@ -55,3 +55,7 @@ class TransactionError(MiniDBError):
 
 class KeyTooLargeError(MiniDBError):
     """An encoded B+Tree key exceeds :data:`minidb.constants.MAX_KEY_SIZE`."""
+
+
+class DuplicateKeyError(MiniDBError):
+    """A B+Tree insert found the key already present."""

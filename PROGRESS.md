@@ -4,10 +4,11 @@
 
 - [x] Faz 1 – Pager ve dosya formatı (sayfa başlığı, LRU buffer pool, kirli sayfa takibi, free list, CRC32)
 - [x] Faz 2 – Kayıt serileştirme (varint, NULL/INTEGER/REAL/TEXT/BOOLEAN, overflow zincirleri, sıralamayı koruyan anahtar kodlaması)
+- [x] Faz 3 – B+Tree (insert/search/delete, bayt tabanlı bölme, birleştirme/yeniden dağıtma, yaprak zinciri, cursor, invariant kontrolü, 50.000 işlemlik stres testi)
 
 ## Sıradaki adım
 
-Faz 3 – B+Tree (insert/search/delete, bölme/birleştirme, cursor, stres testi).
+Faz 4 – Katalog (minidb_master sistem tablosu, şemaların kalıcılığı).
 
 ## Kararlar
 
@@ -27,7 +28,6 @@ Faz 3 – B+Tree (insert/search/delete, bölme/birleştirme, cursor, stres testi
    gösterir) tutulur; tahsis önce free list'ten yapılır.
 6. **Yeni dosya:** Boyutu bir sayfadan küçük dosya (boş ya da oluşturma sırasında yarım kalmış) yeni
    veritabanı kabul edilir ve baştan başlatılır.
-
 7. **Kayıt formatı:** varint sütun sayısı + her sütun için tip etiketi ve yükü. INTEGER zig-zag varint,
    REAL 8 byte double, TEXT varint uzunluk + UTF-8. 0 ve 1 için yüksüz özel etiketler (BOOLEAN bunları
    kullanır). BOOLEAN ayrı bir tip olarak saklanmaz, 0/1 tamsayıdır.
@@ -39,6 +39,17 @@ Faz 3 – B+Tree (insert/search/delete, bölme/birleştirme, cursor, stres testi
 9. **Overflow:** 800 byte'tan uzun değerler tamamen overflow sayfa zincirine taşınır; yaprakta sadece
    (toplam uzunluk, ilk sayfa) referansı kalır. Böylece bir yaprak hücresi en fazla ~1330 byte olur ve
    her bölmede iki yarı da sayfaya sığar.
+10. **B+Tree kapasitesi bayt cinsinden:** Anahtarlar değişken uzunlukta olduğu için düğüm dolu/az dolu
+    kararı hücre sayısıyla değil bayt ile verilir. Taşan düğüm bayt orta noktasından bölünür; çeyrekten az
+    dolu kök-dışı düğüm kardeşiyle birleştirilir, sığmıyorsa girdiler eşit dağıtılır. Ayraç değişince
+    ebeveyn taşabileceği için silme yolu da bölme sonucunu yukarı taşıyabilir.
+11. **Sabit kök sayfası:** Kök bölünürken içeriği yeni bir sayfaya taşınır, kök numarası değişmez; tek
+    çocuklu iç kök çocuğunu içine çeker. Böylece katalogdaki kök sayfa numaraları hiç güncellenmez.
+12. **Invariant'lar:** anahtar sırası ve ayraç sınırları, iç düğümde `len(keys)+1` çocuk ve en az bir
+    anahtar, kök dışı yaprak boş değil, tüm yapraklar aynı derinlikte, bayt sayacı doğru, yaprak zinciri
+    sıralı yapraklarla aynı, overflow uzunlukları doğru, hiçbir sayfa iki kez kullanılmıyor. Minimum
+    doluluk invariant olarak *kontrol edilmez*: ayraç kısalması veya değer küçültme (replace) bir düğümü
+    yeniden dengelemeden eşiğin altına düşürebilir; bu doğruluk değil sadece alan verimliliği sorunudur.
 
 ## Bilinen sorunlar
 
