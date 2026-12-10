@@ -274,3 +274,22 @@ def test_stress_50k_random_operations(tmp_path):
         pager.commit()
     finally:
         pager.close()
+
+
+def test_sequential_inserts_fill_pages(pager):
+    """Appends to the right-most leaf keep the left page full (append split)."""
+    tree = BTree.create(pager)
+    for i in range(5000):
+        tree.insert(k(i), b"v" * 20)
+    tree.check_invariants()
+    leaves = []
+    node = pager.get(tree.root)
+    while not node.is_leaf:
+        node = pager.get(node.children[0])
+    while True:
+        leaves.append(node)
+        if not node.next_leaf:
+            break
+        node = pager.get(node.next_leaf)
+    fill = sum(n.nbytes for n in leaves[:-1]) / (len(leaves[:-1]) * 4092)
+    assert fill > 0.95

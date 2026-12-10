@@ -14,10 +14,11 @@
 - [x] Faz 10 – Transaction ve dayanıklılık (BEGIN/COMMIT/ROLLBACK, redo WAL, checkpoint, recovery, msvcrt kilidi, süreç öldürmeli crash testleri)
 - [x] Faz 11 – CLI (REPL, çok satırlı sorgular, .tables/.schema/.indexes/.timer/.import/.export/.help/.quit, stdin yönlendirmesi, -c seçeneği)
 - [x] Faz 12 – sqlite3 ile diferansiyel test (12 şema × 200 = 2400 sorgu + DML akışları, otomatik küçültücü, regresyon testleri, docs/SQLITE_DIFFERENCES.md)
+- [x] Faz 13 – Benchmark (benchmarks/run_benchmarks.py, 100.000 satır, BENCHMARK.md gerçek ölçümler)
 
 ## Sıradaki adım
 
-Faz 13 – Benchmark (MiniDB vs sqlite3, BENCHMARK.md).
+Faz 14 (bonus) – TCP sunucu modu (JSON-lines), istemci, çoklu istemci.
 
 ## Kararlar
 
@@ -152,6 +153,11 @@ Faz 13 – Benchmark (MiniDB vs sqlite3, BENCHMARK.md).
     ek rastgele sorgu çalıştırıldı. Motor hatası bulunmadı; bulunan tek uyumsuzluk SQLite'ın sabit
     tamsayı ifadesini GROUP BY'da sıra numarası sayması oldu (belgelendi, üreteçten çıkarıldı, regresyon
     testi eklendi). Üretecin `--5` (yorum) üretme hatası da bu sırada bulundu.
+43. **Benchmark'ta "indekssiz" sorgu `id + 0` ile yapılır:** İfade iki motorda da indeks eşleştiricisinden
+    gizlenir ve tam taramaya zorlanır; aynı tablo üzerinde indeksli/indekssiz karşılaştırma yapılır.
+44. **Ekleme (append) bölmesi:** En sağdaki yaprağın sonuna ekleme yapılırken taşma olursa sol düğüm
+    dolu bırakılır, sadece yeni anahtar sağa gider (iç düğümlerde de aynısı). Artan rowid'lerle toplu
+    yüklemede sayfalar ~%50 yerine ~%100 dolu olur (dosya boyutu yarıya indi, test edildi).
 
 ## Bilinen sorunlar
 

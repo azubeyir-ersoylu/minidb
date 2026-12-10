@@ -132,11 +132,11 @@ class BTree:
         """
         if len(key) > MAX_KEY_SIZE:
             raise KeyTooLargeError(f"key of {len(key)} bytes exceeds the {MAX_KEY_SIZE} byte limit")
-        split = self._insert(self.root, key, value, replace)
+        split = self._insert(self.root, key, value, replace, True)
         if split is not None:
             self._grow_root(split)
 
-    def _insert(self, pgno: int, key: bytes, value: bytes, replace: bool) -> Split:
+    def _insert(self, pgno: int, key: bytes, value: bytes, replace: bool, rightmost: bool) -> Split:
         pager = self.pager
         node: Node = pager.get(pgno)  # type: ignore[assignment]
         if node.is_leaf:
@@ -158,10 +158,12 @@ class BTree:
                 node.vals.insert(i, stored)
                 node.nbytes += leaf_cell_size(key, stored)
             if node.nbytes > USABLE_PAGE_SIZE:
-                return self._split_leaf(node)
+                append = rightmost and i == len(node.keys) - 1
+                return self._split_leaf(node, append)
             return None
         i = bisect_right(node.keys, key)
-        split = self._insert(node.children[i], key, value, replace)
+        last = i == len(node.children) - 1
+        split = self._insert(node.children[i], key, value, replace, rightmost and last)
         if split is None:
             return None
         sep, right = split
@@ -170,12 +172,22 @@ class BTree:
         node.children.insert(i + 1, right)
         node.nbytes += internal_cell_size(sep)
         if node.nbytes > USABLE_PAGE_SIZE:
-            return self._split_internal(node)
+            return self._split_internal(node, append=rightmost and last)
         return None
 
-    def _split_leaf(self, node: Node) -> tuple[bytes, int]:
+    def _split_leaf(self, node: Node, append: bool = False) -> tuple[bytes, int]:
+        """Split a full leaf.
+
+        Normally the split is at the byte midpoint.  When the new key was
+        appended to the right-most leaf (ascending inserts, e.g. rowids) the
+        left node is kept full and only the new key moves right, so
+        sequential loads produce ~100% full pages instead of ~50%.
+        """
         sizes = [leaf_cell_size(k, v) for k, v in zip(node.keys, node.vals)]
-        m = min(max(1, _split_point(sizes)), len(sizes) - 1)
+        if append:
+            m = len(sizes) - 1
+        else:
+            m = min(max(1, _split_point(sizes)), len(sizes) - 1)
         right = Node(is_leaf=True)
         right.keys = node.keys[m:]
         right.vals = node.vals[m:]
@@ -188,9 +200,12 @@ class BTree:
         node.next_leaf = right_pgno
         return right.keys[0], right_pgno
 
-    def _split_internal(self, node: Node) -> tuple[bytes, int]:
+    def _split_internal(self, node: Node, append: bool = False) -> tuple[bytes, int]:
         sizes = [internal_cell_size(k) for k in node.keys]
-        m = min(max(1, _split_point(sizes) - 1), len(sizes) - 2)
+        if append:
+            m = len(sizes) - 2  # keep the left node full (ascending inserts)
+        else:
+            m = min(max(1, _split_point(sizes) - 1), len(sizes) - 2)
         sep = node.keys[m]
         right = Node(is_leaf=False)
         right.keys = node.keys[m + 1 :]
