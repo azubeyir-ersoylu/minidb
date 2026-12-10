@@ -461,9 +461,6 @@ class Planner:
             preds.append(Pred(c, source.scope.sources_of(c)))
         return self.access_path(source, preds)
 
-    def explain_lines(self, root: Operator) -> list[str]:
-        return root.explain()
-
 
 def constant_value(expr: ast.Expr, ctx: CompileContext) -> Any:
     """Evaluate an expression that may not reference any column."""

@@ -33,7 +33,6 @@ from collections import OrderedDict
 from typing import Callable
 
 from minidb.constants import (
-    CHECKSUM_SIZE,
     DEFAULT_CACHE_PAGES,
     FILE_MAGIC,
     FORMAT_VERSION,

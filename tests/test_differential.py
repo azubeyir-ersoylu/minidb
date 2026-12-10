@@ -15,14 +15,12 @@ import sqlite3
 import pytest
 
 from tests.sqlgen import (
-    INTEGER,
     Engines,
     ExprGen,
     Query,
     QueryGen,
     Scope,
     Table,
-    canonical,
     check,
     random_schema,
     random_value,

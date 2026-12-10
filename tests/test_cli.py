@@ -9,8 +9,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 from minidb import Database
 from minidb.cli.repl import Shell, has_sql, split_statements
 

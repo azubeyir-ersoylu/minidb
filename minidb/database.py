@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Iterator, Optional, Sequence
 
 from minidb.catalog.catalog import Catalog
-from minidb.catalog.schema import Column, ColumnStats, TableStats, normalize_type
+from minidb.catalog.schema import Column, ColumnStats, TableSchema, TableStats, normalize_type
 from minidb.constants import DEFAULT_CACHE_PAGES, SORT_MEMORY_ROWS, WAL_AUTOCHECKPOINT_FRAMES
 from minidb.errors import ExecutionError, SemanticError, TransactionError
 from minidb.execution import values as V
@@ -409,8 +409,6 @@ class Database:
                     if isinstance(e, ast.ColumnRef):
                         raise SemanticError(f"default value of column {cdef.name} is not constant")
                 value = constant_value(cdef.default, ctx)
-                from minidb.catalog.schema import TableSchema
-
                 probe = TableSchema(stmt.name, [col], 0)
                 col.default = coerce_value(probe, col, value)
                 col.has_default = True
