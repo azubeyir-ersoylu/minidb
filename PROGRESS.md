@@ -7,10 +7,12 @@
 - [x] Faz 3 – B+Tree (insert/search/delete, bayt tabanlı bölme, birleştirme/yeniden dağıtma, yaprak zinciri, cursor, invariant kontrolü, 50.000 işlemlik stres testi)
 - [x] Faz 4 – Katalog (minidb_master ve minidb_stat sistem tabloları, şemalar kapatıp açınca korunuyor)
 - [x] Faz 5 – SQL lexer ve recursive-descent parser → AST (satır/sütun bilgili hata mesajları)
+- [x] Faz 6 – Kısıtlar (PRIMARY KEY, NOT NULL, UNIQUE, DEFAULT, tip kontrolü, üç değerli mantık)
+- [x] Faz 7 – Executor (Volcano: SeqScan, IndexScan, Filter, Project, NestedLoopJoin, HashJoin, external merge Sort, HashAggregate, Limit, Distinct)
 
 ## Sıradaki adım
 
-Faz 6 ve 7 – Kısıtlar ve Volcano executor (ifade derleyici, operatörler, DML).
+Faz 8 ve 9 – İkincil indeks testleri ve maliyet tabanlı planlayıcı (IndexScan seçimi, join seçimi, EXPLAIN, ANALYZE).
 
 ## Kararlar
 
@@ -70,6 +72,28 @@ Faz 6 ve 7 – Kısıtlar ve Volcano executor (ifade derleyici, operatörler, DM
     "GROUP BY'da olmayan sütun" hatası isim çözümlemesi gerektirdiği için planlayıcıda (binder) verilir.
 18. **Ek sözdizimi:** CASE, CAST, EXISTS ve skaler alt sorgu (korelasyonsuz), `||` birleştirme,
     `?` parametreleri, `LIMIT a, b` biçimi de desteklenir. FROM içinde alt sorgu desteklenmez.
+19. **İfade derleyici:** AST her satır için yorumlanmaz; bir kez Python closure ağacına derlenir
+    (sütun erişimi `operator.itemgetter`, sabit karşılaştırmalar özel closure).
+20. **Volcano + generator:** Her operatör `open/next/close` arayüzü sunar; içeride Python generator'ları
+    zincirlenir (çekme tabanlı, satır satır akış, düşük ek yük).
+21. **Gizli rowid sütunu:** Tablo taramaları satırın sonuna rowid ekler; `SELECT *` bunu göstermez ama
+    `SELECT rowid` çalışır. UPDATE/DELETE hedef satırları önce tamamen toplar (Halloween problemi).
+22. **Tip kontrolü katı:** INTEGER sütun tam sayı (ve tam sayı değerli REAL) kabul eder, REAL sütun
+    INTEGER'ı REAL'e çevirir, TEXT sadece metin, BOOLEAN sadece 0/1. SQLite'ın tip yakınlığı (affinity)
+    dönüşümleri ('5' → 5) yapılmaz, açık bir tip hatası verilir. Tipsiz sütun (ANY) her şeyi kabul eder.
+    Metin üzerinde aritmetik de tip hatasıdır.
+23. **INTEGER PRIMARY KEY otomatik değer:** Tek sütunlu INTEGER PRIMARY KEY değeri verilmezse
+    `max(pk)+1` atanır (rowid'den bağımsız, PK benzersiz indeksinden okunur).
+24. **Sıralama anahtarı:** ORDER BY anahtarları sıralamayı koruyan bayt dizileridir; DESC bileşen
+    bitleri ters çevrilir. Böylece hem bellek içi sıralama hem dış birleştirme (heapq.merge) sadece
+    `bytes` karşılaştırır. Bellek limiti satır sayısıyla tanımlıdır (`SORT_MEMORY_ROWS`); aşılınca
+    sıralı "run" dosyaya yazılır, 64'ten fazla run varsa çok geçişli birleştirme yapılır; dosyalar
+    `finally` içinde kapatılıp silinir.
+25. **NestedLoopJoin iç tarafı bir kez belleğe alır:** Alt sorgular korelasyonsuz olduğundan iç girdi
+    dış satıra bağlı değildir; her dış satır için yeniden taramak yerine bir kez materialize edilir.
+26. **Açık transaction içinde ifade hatası:** Sadece o ifade geri alınır, transaction açık kalır
+    (SQLite davranışı). Autocommit modunda ifade kendi transaction'ında çalışır.
+27. **SUM taşması hata verir, TOTAL vermez;** REAL toplamlar Neumaier (Kahan) toplamıyla yapılır.
 
 ## Bilinen sorunlar
 

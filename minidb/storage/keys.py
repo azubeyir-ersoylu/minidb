@@ -89,6 +89,25 @@ def encode_desc(v: Any) -> bytes:
     return encode_value(v).translate(INVERT_TABLE)
 
 
+def decode_number(data: bytes, offset: int = 0) -> int | float:
+    """Decode a number component written by :func:`encode_value`.
+
+    Integers and integral REAL values share an encoding, so an integral
+    value always comes back as ``int``.
+    """
+    tag, bits, rem = _NUM.unpack_from(data, offset)
+    if tag != TAG_NUM:
+        raise ValueError("not a number key component")
+    if bits & _SIGN:
+        bits &= ~_SIGN & _MASK64
+    else:
+        bits = ~bits & _MASK64
+    d = _DOUBLE.unpack(_DOUBLE_BITS.pack(bits))[0]
+    if math.isfinite(d) and d == int(d):
+        return int(d) + (rem - 0x8000)
+    return d
+
+
 def encode_rowid(rowid: int) -> bytes:
     """Encode a signed 64-bit rowid as 8 order-preserving bytes."""
     return _ROWID.pack((rowid + _SIGN) & _MASK64)
