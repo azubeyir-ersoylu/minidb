@@ -15,10 +15,11 @@
 - [x] Faz 11 – CLI (REPL, çok satırlı sorgular, .tables/.schema/.indexes/.timer/.import/.export/.help/.quit, stdin yönlendirmesi, -c seçeneği)
 - [x] Faz 12 – sqlite3 ile diferansiyel test (12 şema × 200 = 2400 sorgu + DML akışları, otomatik küçültücü, regresyon testleri, docs/SQLITE_DIFFERENCES.md)
 - [x] Faz 13 – Benchmark (benchmarks/run_benchmarks.py, 100.000 satır, BENCHMARK.md gerçek ölçümler)
+- [x] Faz 14 (bonus) – TCP sunucu (127.0.0.1, JSON-lines), istemci, `--serve`/`--connect`, çoklu istemci (global kilit), istemciye ait transaction
 
 ## Sıradaki adım
 
-Faz 14 (bonus) – TCP sunucu modu (JSON-lines), istemci, çoklu istemci.
+Dokümantasyon – README.md, docs/ARCHITECTURE.md, OZET.md, LICENSE.
 
 ## Kararlar
 
@@ -158,6 +159,11 @@ Faz 14 (bonus) – TCP sunucu modu (JSON-lines), istemci, çoklu istemci.
 44. **Ekleme (append) bölmesi:** En sağdaki yaprağın sonuna ekleme yapılırken taşma olursa sol düğüm
     dolu bırakılır, sadece yeni anahtar sağa gider (iç düğümlerde de aynısı). Artan rowid'lerle toplu
     yüklemede sayfalar ~%50 yerine ~%100 dolu olur (dosya boyutu yarıya indi, test edildi).
+45. **Sunucu:** `ThreadingTCPServer`, istemci başına bir thread, sadece 127.0.0.1. Buffer pool thread-safe
+    olmadığı için tüm veritabanı çağrıları tek global kilit (Condition) ile sıralanır. BEGIN ile açılan
+    transaction onu açan istemciye aittir; diğer istemciler `busy_timeout` (varsayılan 5 sn) kadar bekler,
+    sonra "database is busy" hatası alır. Bağlantısı kopan istemcinin açık transaction'ı geri alınır.
+    Hata türleri JSON'da taşınır ve istemcide aynı istisna sınıfı yeniden oluşturulur.
 
 ## Bilinen sorunlar
 
